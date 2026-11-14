@@ -10,7 +10,7 @@ console.log(`[SERVER] Očakávané pripojenie z: wss://wot-2d-server.onrender.co
 
 // Globálny stav
 let waitingQueue = [];       // Hráči čakajúci na zápas
-let matchCounter = 1;        // ID zápasov
+let matchCounter = 1;       // ID zápasov
 const matches = new Map();   // Aktívne zápasy { matchId: matchData }
 const parties = new Map();   // Aktívne čety { partyId: partyData }
 let partyCounter = 1;
@@ -211,7 +211,6 @@ function handleClientMessage(ws, data) {
             }
 
             if (ws.matchId && matches.has(ws.matchId)) {
-                // Bezpečné ošetření a normalizace úhlů
                 const rawHull = data.hullAngle !== undefined ? data.hullAngle : data.angle;
                 const rawTurret = data.turretAngle !== undefined ? data.turretAngle : data.angle;
 
@@ -250,7 +249,7 @@ function handleClientMessage(ws, data) {
             }
             break;
 
-        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU ---
+        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU (VČETNĚ ÚHLU VĚŽE) ---
         case 'FIRE_ARTILLERY':
             if (ws.isDead) return;
 
@@ -265,7 +264,7 @@ function handleClientMessage(ws, data) {
                     startY: data.startY !== undefined ? Number(data.startY) : (data.y !== undefined ? Number(data.y) : 0),
                     targetX: Number(data.targetX) || 0,
                     targetY: Number(data.targetY) || 0,
-                    angle: normalizeAngle(rawAngle),
+                    angle: normalizeAngle(rawAngle), // <--- OPRAVENO: posílá se normalizovaný úhel hlaveň/věže dál
                     damage: Number(data.damage) || 40,
                     pen: Number(data.pen) || 15
                 }, ws.id);
