@@ -229,11 +229,28 @@ function handleClientMessage(ws, data) {
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
                     bulletType: data.bulletType || data.bullet_obj || data.bulletObj || null,
-                    rocketId: data.rocketId || "",              // NOVÉ: unikátní ID rakety
+                    rocketId: data.rocketId || "",             // NOVÉ: unikátní ID rakety
                     x: data.x,
                     y: data.y,
                     angle: data.angle,
                     damage: data.damage || 10
+                }, ws.id);
+            }
+            break;
+
+        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU ---
+        case 'FIRE_ARTILLERY':
+            if (ws.isDead) return;
+
+            if (ws.matchId && matches.has(ws.matchId)) {
+                broadcastToMatch(ws.matchId, {
+                    type: 'FIRE_ARTILLERY',
+                    playerId: ws.id,
+                    tankId: data.tankId || ws.tankId,
+                    targetX: data.targetX,
+                    targetY: data.targetY,
+                    damage: data.damage || 40,
+                    pen: data.pen || 15
                 }, ws.id);
             }
             break;
@@ -247,7 +264,7 @@ function handleClientMessage(ws, data) {
                     type: 'REMOTE_FIRE_SECONDARY',
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
-                    rocketId: data.rocketId || "",              // NOVÉ: unikátní ID rakety
+                    rocketId: data.rocketId || "",             // NOVÉ: unikátní ID rakety
                     x: data.x,
                     y: data.y,
                     dir: data.dir
@@ -263,7 +280,7 @@ function handleClientMessage(ws, data) {
                 broadcastToMatch(ws.matchId, {
                     type: 'REMOTE_ROCKET_STEER',
                     playerId: ws.id,
-                    rocketId: data.rocketId || "",              // NOVÉ: kterou raketu navádí
+                    rocketId: data.rocketId || "",             // NOVÉ: kterou raketu navádí
                     x: data.x,
                     y: data.y,
                     angle: data.angle
