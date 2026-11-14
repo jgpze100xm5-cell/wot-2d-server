@@ -15,6 +15,14 @@ const matches = new Map();   // Aktívne zápasy { matchId: matchData }
 const parties = new Map();   // Aktívne čety { partyId: partyData }
 let partyCounter = 1;
 
+// --- POMOCNÁ FUNKCIA NA NORMALIZÁCIU ÚHLU (0 - 360) ---
+function normalizeAngle(angle) {
+    if (typeof angle !== 'number' || isNaN(angle)) return 0;
+    angle = angle % 360;
+    if (angle < 0) angle += 360;
+    return Math.round(angle * 10) / 10;
+}
+
 // --- HEARTBEAT / PING-PONG (Ochrana proti Render timeoutu) ---
 const pingInterval = setInterval(() => {
     wss.clients.forEach((ws) => {
@@ -203,18 +211,22 @@ function handleClientMessage(ws, data) {
             }
 
             if (ws.matchId && matches.has(ws.matchId)) {
+                // Bezpečné ošetření a normalizace úhlů
+                const rawHull = data.hullAngle !== undefined ? data.hullAngle : data.angle;
+                const rawTurret = data.turretAngle !== undefined ? data.turretAngle : data.angle;
+
                 broadcastToMatch(ws.matchId, {
                     type: 'PLAYER_UPDATE',
                     playerId: ws.id,
                     playerName: ws.playerName,
                     player_name: ws.playerName,
                     team: ws.team,
-                    x: data.x,
-                    y: data.y,
-                    hullAngle: data.hullAngle !== undefined ? data.hullAngle : data.angle,
-                    turretAngle: data.turretAngle !== undefined ? data.turretAngle : data.angle,
+                    x: Number(data.x) || 0,
+                    y: Number(data.y) || 0,
+                    hullAngle: normalizeAngle(rawHull),
+                    turretAngle: normalizeAngle(rawTurret),
                     tankId: ws.tankId,
-                    speed: data.speed || 0
+                    speed: Number(data.speed) || 0
                 }, ws.id);
             }
             break;
@@ -229,31 +241,33 @@ function handleClientMessage(ws, data) {
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
                     bulletType: data.bulletType || data.bullet_obj || data.bulletObj || null,
-                    rocketId: data.rocketId || "",           // NOVÉ: unikátní ID rakety
-                    x: data.x,
-                    y: data.y,
-                    angle: data.angle,
-                    damage: data.damage || 10
+                    rocketId: data.rocketId || "",
+                    x: Number(data.x) || 0,
+                    y: Number(data.y) || 0,
+                    angle: normalizeAngle(data.angle),
+                    damage: Number(data.damage) || 10
                 }, ws.id);
             }
             break;
 
-        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU (VČETNĚ ÚHLU VĚŽE) ---
+        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU ---
         case 'FIRE_ARTILLERY':
             if (ws.isDead) return;
 
             if (ws.matchId && matches.has(ws.matchId)) {
+                const rawAngle = data.angle !== undefined ? data.angle : (data.turretAngle !== undefined ? data.turretAngle : 0);
+
                 broadcastToMatch(ws.matchId, {
                     type: 'FIRE_ARTILLERY',
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
-                    startX: data.startX !== undefined ? data.startX : data.x,
-                    startY: data.startY !== undefined ? data.startY : data.y,
-                    targetX: data.targetX,
-                    targetY: data.targetY,
-                    angle: data.angle !== undefined ? data.angle : (data.turretAngle !== undefined ? data.turretAngle : 0),
-                    damage: data.damage || 40,
-                    pen: data.pen || 15
+                    startX: data.startX !== undefined ? Number(data.startX) : (data.x !== undefined ? Number(data.x) : 0),
+                    startY: data.startY !== undefined ? Number(data.startY) : (data.y !== undefined ? Number(data.y) : 0),
+                    targetX: Number(data.targetX) || 0,
+                    targetY: Number(data.targetY) || 0,
+                    angle: normalizeAngle(rawAngle),
+                    damage: Number(data.damage) || 40,
+                    pen: Number(data.pen) || 15
                 }, ws.id);
             }
             break;
@@ -267,10 +281,10 @@ function handleClientMessage(ws, data) {
                     type: 'REMOTE_FIRE_SECONDARY',
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
-                    rocketId: data.rocketId || "",           // NOVÉ: unikátní ID rakety
-                    x: data.x,
-                    y: data.y,
-                    dir: data.dir
+                    rocketId: data.rocketId || "",
+                    x: Number(data.x) || 0,
+                    y: Number(data.y) || 0,
+                    dir: normalizeAngle(data.dir)
                 }, ws.id);
             }
             break;
@@ -283,17 +297,15 @@ function handleClientMessage(ws, data) {
                 broadcastToMatch(ws.matchId, {
                     type: 'REMOTE_ROCKET_STEER',
                     playerId: ws.id,
-                    rocketId: data.rocketId || "",           // NOVÉ: kterou raketu navádí
-                    x: data.x,
-                    y: data.y,
-                    angle: data.angle
+                    rocketId: data.rocketId || "",
+                    x: Number(data.x) || 0,
+                    y: Number(data.y) || 0,
+                    angle: normalizeAngle(data.angle)
                 }, ws.id);
             }
             break;
 
-        // --- NOVÉ: MAJITEL ZNIČIL RAKETU -> ZNIČIT JI I OSTATNÍM ---
         case 'ROCKET_DESTROY':
-            // Záměrně bez kontroly isDead (raketa může letět i po smrti střelce)
             if (ws.matchId && matches.has(ws.matchId)) {
                 broadcastToMatch(ws.matchId, {
                     type: 'REMOTE_ROCKET_DESTROY',
@@ -336,8 +348,6 @@ function handleClientMessage(ws, data) {
                                 cappingTeam: null,
                                 progress: 0
                             });
-
-                            console.log(`[DECAP] Hráč ${data.targetId} dostal zásah v base ${baseOwner} - cap zresetován!`);
                         }
                     });
 
@@ -459,7 +469,6 @@ function runBasesLoop() {
                 });
 
                 if (base.progress >= 100) {
-                    console.log(`[MATCH] Základna ${baseOwner} v zápase ${matchId} byla obsazena týmem ${base.cappingTeam}!`);
                     broadcastToMatch(matchId, {
                         type: 'BASE_CAPTURED',
                         winnerTeam: base.cappingTeam,
@@ -509,8 +518,6 @@ function addToQueue(ws, data) {
     ws.isDead = false;
 
     waitingQueue.push(ws);
-    console.log(`[MM] Hráč ${ws.playerName} (${ws.id}) vstúpil do fronty s tankom ${ws.tankId} (Tier ${ws.tier}).`);
-
     sendTo(ws, { type: 'QUEUE_JOINED', position: waitingQueue.length });
     broadcastQueueStatus();
 }
@@ -519,7 +526,6 @@ function removeFromQueue(ws) {
     const index = waitingQueue.indexOf(ws);
     if (index !== -1) {
         waitingQueue.splice(index, 1);
-        console.log(`[MM] Hráč ${ws.id} opustil frontu.`);
         sendTo(ws, { type: 'QUEUE_LEFT' });
         broadcastQueueStatus();
     }
@@ -536,8 +542,6 @@ function leaveCurrentMatch(ws) {
             base.cappingPlayers.delete(ws.id);
         });
 
-        console.log(`[MATCH] Hráč ${ws.id} opustil zápas ${matchId}. Ostáva hráčov: ${match.players.length}`);
-
         broadcastToMatch(matchId, {
             type: 'PLAYER_LEFT',
             playerId: ws.id
@@ -545,7 +549,6 @@ function leaveCurrentMatch(ws) {
 
         if (match.players.length === 0) {
             matches.delete(matchId);
-            console.log(`[MATCH CLOSED] Bitka ${matchId} bola ukončená (všetci odišli).`);
         }
     }
 
@@ -760,8 +763,6 @@ function createMatchFromPlayers(playersForMatch) {
         bases: matchBases,
         createdAt: Date.now()
     });
-
-    console.log(`[MATCH CREATED] Bitka ${matchId} vytvorená! Tímy: ${redTeam.length} vs ${blueTeam.length}`);
 
     playersForMatch.forEach((playerWs) => {
         sendTo(playerWs, {
