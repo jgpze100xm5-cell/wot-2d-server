@@ -238,7 +238,7 @@ function handleClientMessage(ws, data) {
             }
             break;
 
-        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU (OPRAVENO) ---
+        // --- ZPRACOVÁNÍ A PŘEPOSLÁNÍ ARTILERIOVÉHO VÝSTŘELU (VČETNĚ ÚHLU VĚŽE) ---
         case 'FIRE_ARTILLERY':
             if (ws.isDead) return;
 
@@ -247,10 +247,11 @@ function handleClientMessage(ws, data) {
                     type: 'FIRE_ARTILLERY',
                     playerId: ws.id,
                     tankId: data.tankId || ws.tankId,
-                    startX: data.startX !== undefined ? data.startX : data.x, // ZACHYCENÍ STARTU X
-                    startY: data.startY !== undefined ? data.startY : data.y, // ZACHYCENÍ STARTU Y
+                    startX: data.startX !== undefined ? data.startX : data.x,
+                    startY: data.startY !== undefined ? data.startY : data.y,
                     targetX: data.targetX,
                     targetY: data.targetY,
+                    angle: data.angle !== undefined ? data.angle : (data.turretAngle !== undefined ? data.turretAngle : 0),
                     damage: data.damage || 40,
                     pen: data.pen || 15
                 }, ws.id);
