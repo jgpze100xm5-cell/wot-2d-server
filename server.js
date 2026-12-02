@@ -1,12 +1,29 @@
 const { WebSocketServer, WebSocket } = require('ws');
+const http = require('http');
 const fs = require('fs');
 
 // Render odovzdáva port automaticky cez premenné prostredia process.env.PORT
 const PORT = process.env.PORT || 8080;
-const wss = new WebSocketServer({ port: PORT });
 
-console.log(`[SERVER] Tankový server beží na porte ${PORT}`);
-console.log(`[SERVER] Očakávané pripojenie z: wss://wot-2d-server.onrender.com`);
+// HTTP server pro keep-alive /ping požadavky (např. od Discord bota)
+const server = http.createServer((req, res) => {
+    const cleanUrl = (req.url || '').split('?')[0];
+    if (req.method === 'GET' && (cleanUrl === '/ping' || cleanUrl === '/health')) {
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('ok');
+        return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+});
+
+const wss = new WebSocketServer({ server });
+
+server.listen(PORT, () => {
+    console.log(`[SERVER] Tankový server beží na porte ${PORT}`);
+    console.log(`[SERVER] Očakávané pripojenie z: wss://wot-2d-server.onrender.com`);
+});
 
 // Globálny stav
 let waitingQueue = [];       // Hráči čakajúci na zápas
