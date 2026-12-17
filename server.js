@@ -573,6 +573,20 @@ function leaveCurrentMatch(ws) {
     ws.isDead = false;
 }
 
+// --- ROZDELENIE TIEROV DO MATCHMAKING SKUPÍN ---
+// 1-7: 1. a 2. svetová vojna, 8-9: studená vojna, 10-11: moderné tanky
+function getTierBracket(tier) {
+    if (tier >= 10) return 'modern';
+    if (tier >= 8) return 'coldwar';
+    return 'worldwar';
+}
+
+// Vráti skupinu, do ktorej patria všetci hráči, alebo null ak sú tiery zmiešané
+function getGroupBracket(group) {
+    const bracket = getTierBracket(group[0].tier);
+    return group.every(m => getTierBracket(m.tier) === bracket) ? bracket : null;
+}
+
 function runMatchmakingLoop() {
     if (waitingQueue.length < 2) return;
 
@@ -601,6 +615,9 @@ function runMatchmakingLoop() {
             groupToMatch = [p1];
         }
 
+        const p1Bracket = getGroupBracket(groupToMatch);
+        if (!p1Bracket) continue; // četa s tankami z rôznych skupín
+
         let minTierInGroup = Math.min(...groupToMatch.map(m => m.tier));
         let maxTierInGroup = Math.max(...groupToMatch.map(m => m.tier));
 
@@ -617,17 +634,15 @@ function runMatchmakingLoop() {
                 }
             }
 
-            const p1IsEndgame = (minTierInGroup >= 9);
+            if (getGroupBracket(p2Group) !== p1Bracket) continue;
+
             const p2MinTier = Math.min(...p2Group.map(m => m.tier));
             const p2MaxTier = Math.max(...p2Group.map(m => m.tier));
-            const p2IsEndgame = (p2MinTier >= 9);
-
-            if (p1IsEndgame !== p2IsEndgame) continue;
 
             const newMin = Math.min(minTierInGroup, p2MinTier);
             const newMax = Math.max(maxTierInGroup, p2MaxTier);
 
-            if (!p1IsEndgame && (newMax - newMin) > 2) continue;
+            if ((newMax - newMin) > 2) continue;
 
             groupToMatch.push(...p2Group);
             minTierInGroup = newMin;
