@@ -58,8 +58,8 @@ function normalizeAudioMode(rawMode, rawVer) {
         return rawMode.trim().toLowerCase();
     }
     const ver = Number(rawVer);
-    if (!isNaN(ver) && ver >= 4) {
-        return 'proc_v4';
+    if (!isNaN(ver) && ver >= 16) {
+        return 'proc_v16';
     }
     return 'legacy';
 }
@@ -275,7 +275,7 @@ function handleClientMessage(ws, data) {
             ws.audioMode = normalizeAudioMode(data.audioMode, data.engineAudioVer);
             ws.engineAudioVer = (data.engineAudioVer !== undefined && !isNaN(Number(data.engineAudioVer)))
                 ? Number(data.engineAudioVer)
-                : (ws.audioMode === 'proc_v4' ? 4 : 0);
+                : (ws.audioMode === 'proc_v16' ? 16 : 0);
 
             if (ws.matchId && matches.has(ws.matchId)) {
                 broadcastToMatch(ws.matchId, {
@@ -301,7 +301,7 @@ function handleClientMessage(ws, data) {
                 ws.audioMode = normalizeAudioMode(data.audioMode, data.engineAudioVer);
                 ws.engineAudioVer = (data.engineAudioVer !== undefined && !isNaN(Number(data.engineAudioVer)))
                     ? Number(data.engineAudioVer)
-                    : (ws.audioMode === 'proc_v4' ? 4 : 0);
+                    : (ws.audioMode === 'proc_v16' ? 16 : 0);
             }
 
             if (ws.matchId && matches.has(ws.matchId)) {
