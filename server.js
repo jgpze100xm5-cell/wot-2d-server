@@ -40,6 +40,18 @@ function normalizeAngle(angle) {
     return Math.round(angle * 10) / 10;
 }
 
+// --- POMOCNÁ FUNKCIA PRO NORMALIZACI AUDIO METADAT (ZPĚTNÁ KOMPATIBILITA) ---
+function normalizeAudioMode(rawMode, rawVer) {
+    if (typeof rawMode === 'string' && rawMode.trim() !== '') {
+        return rawMode.trim().toLowerCase();
+    }
+    const ver = Number(rawVer);
+    if (!isNaN(ver) && ver >= 4) {
+        return 'proc_v4';
+    }
+    return 'legacy';
+}
+
 // --- HEARTBEAT / PING-PONG (Ochrana proti Render timeoutu) ---
 const pingInterval = setInterval(() => {
     wss.clients.forEach((ws) => {
@@ -69,6 +81,8 @@ wss.on('connection', (ws) => {
     ws.isAlive = true;
     ws.isDead = false;
     ws.partyId = null;
+    ws.audioMode = 'legacy';
+    ws.engineAudioVer = 0;
 
     console.log(`[CONNECT] Pripojený hráč: ${ws.id}`);
 
@@ -218,6 +232,24 @@ function handleClientMessage(ws, data) {
             }
             break;
 
+        // --- NOVÉ: VOLITELNÁ AKTUALIZACE AUDIO REŽIMU MOTORU ---
+        case 'ENGINE_MODE':
+            ws.audioMode = normalizeAudioMode(data.audioMode, data.engineAudioVer);
+            ws.engineAudioVer = (data.engineAudioVer !== undefined && !isNaN(Number(data.engineAudioVer)))
+                ? Number(data.engineAudioVer)
+                : (ws.audioMode === 'proc_v4' ? 4 : 0);
+
+            if (ws.matchId && matches.has(ws.matchId)) {
+                broadcastToMatch(ws.matchId, {
+                    type: 'ENGINE_MODE',
+                    playerId: ws.id,
+                    tankId: data.tankId || ws.tankId,
+                    audioMode: ws.audioMode,
+                    engineAudioVer: ws.engineAudioVer
+                }, ws.id);
+            }
+            break;
+
         case 'PLAYER_UPDATE':
         case 'PLAYER_MOVED':
             if (ws.isDead) return;
@@ -225,6 +257,13 @@ function handleClientMessage(ws, data) {
             const updatedName = data.player_name || data.playerName || data.name || data.nickname;
             if (updatedName && updatedName !== 'Player') {
                 ws.playerName = updatedName;
+            }
+
+            if (data.audioMode !== undefined || data.engineAudioVer !== undefined) {
+                ws.audioMode = normalizeAudioMode(data.audioMode, data.engineAudioVer);
+                ws.engineAudioVer = (data.engineAudioVer !== undefined && !isNaN(Number(data.engineAudioVer)))
+                    ? Number(data.engineAudioVer)
+                    : (ws.audioMode === 'proc_v4' ? 4 : 0);
             }
 
             if (ws.matchId && matches.has(ws.matchId)) {
@@ -242,7 +281,9 @@ function handleClientMessage(ws, data) {
                     hullAngle: normalizeAngle(rawHull),
                     turretAngle: normalizeAngle(rawTurret),
                     tankId: ws.tankId,
-                    speed: Number(data.speed) || 0
+                    speed: Number(data.speed) || 0,
+                    audioMode: ws.audioMode,
+                    engineAudioVer: ws.engineAudioVer
                 }, ws.id);
             }
             break;
