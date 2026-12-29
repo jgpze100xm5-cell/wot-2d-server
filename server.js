@@ -1,9 +1,21 @@
 const { WebSocketServer, WebSocket } = require('ws');
 const http = require('http');
 const fs = require('fs');
+const path = require('path');
 
 // Render odovzdáva port automaticky cez premenné prostredia process.env.PORT
 const PORT = process.env.PORT || 8080;
+
+// Cesta ke codes.json vždy relativně k server.js
+const CODES_FILE_PATH = path.join(__dirname, 'codes.json');
+let codesWriteQueue = Promise.resolve();
+
+function queueCodesWrite(jsonString) {
+    codesWriteQueue = codesWriteQueue.then(() =>
+        fs.promises.writeFile(CODES_FILE_PATH, jsonString, 'utf8')
+    );
+    return codesWriteQueue;
+}
 
 // HTTP server pro keep-alive /ping požadavky (např. od Discord bota)
 const server = http.createServer((req, res) => {
@@ -189,12 +201,20 @@ function handleClientMessage(ws, data) {
             break;
 
         // --- OVĚŘENÍ JEDNORÁZOVÉHO KÓDU PRO PRÉMIOVÝ TANK ---
-        case 'REDEEM_CODE':
-            const targetTankId = data.tankId;
-            const enteredCode = data.code;
+        case 'REDEEM_CODE': {
+            const targetTankId = typeof data.tankId === 'string' ? data.tankId.trim() : '';
+            const enteredCode = typeof data.code === 'string' ? data.code.trim().toUpperCase() : '';
+
+            if (!targetTankId || !enteredCode) {
+                sendTo(ws, {
+                    type: 'CODE_INVALID',
+                    message: 'Chybí tankId nebo kód.'
+                });
+                return;
+            }
 
             try {
-                if (!fs.existsSync('codes.json')) {
+                if (!fs.existsSync(CODES_FILE_PATH)) {
                     sendTo(ws, {
                         type: 'CODE_INVALID',
                         message: 'Chybí soubor s kódy na serveru.'
@@ -202,19 +222,36 @@ function handleClientMessage(ws, data) {
                     return;
                 }
 
-                let rawData = fs.readFileSync('codes.json', 'utf8');
-                let codesData = JSON.parse(rawData);
+                const rawData = fs.readFileSync(CODES_FILE_PATH, 'utf8').replace(/^\uFEFF/, '');
+                const codesData = JSON.parse(rawData);
 
-                if (codesData[targetTankId] && codesData[targetTankId].includes(enteredCode)) {
-                    codesData[targetTankId] = codesData[targetTankId].filter(c => c !== enteredCode);
-                    fs.writeFileSync('codes.json', JSON.stringify(codesData, null, 2), 'utf8');
+                const tankKey = Object.keys(codesData).find(
+                    k => k.toLowerCase() === targetTankId.toLowerCase()
+                );
+                const codeList = tankKey && Array.isArray(codesData[tankKey]) ? codesData[tankKey] : null;
+                const matchIndex = codeList
+                    ? codeList.findIndex(c => typeof c === 'string' && c.trim().toUpperCase() === enteredCode)
+                    : -1;
 
-                    sendTo(ws, {
-                        type: 'CODE_SUCCESS',
-                        tankId: targetTankId
-                    });
+                if (matchIndex !== -1) {
+                    codeList.splice(matchIndex, 1);
+                    codesData[tankKey] = codeList;
 
-                    console.log(`[CODE] Hráč ${ws.id} úspěšně uplatnil kód pro tank: ${targetTankId}`);
+                    queueCodesWrite(JSON.stringify(codesData, null, 2))
+                        .then(() => {
+                            sendTo(ws, {
+                                type: 'CODE_SUCCESS',
+                                tankId: tankKey
+                            });
+                            console.log(`[CODE] Hráč ${ws.id} úspěšně uplatnil kód pro tank: ${tankKey}`);
+                        })
+                        .catch((writeErr) => {
+                            console.error("[CODE ERROR] Chyba při zápisu codes.json:", writeErr);
+                            sendTo(ws, {
+                                type: 'CODE_INVALID',
+                                message: 'Chyba serveru při ukládání kódu.'
+                            });
+                        });
                 } else {
                     sendTo(ws, {
                         type: 'CODE_INVALID',
@@ -231,6 +268,7 @@ function handleClientMessage(ws, data) {
                 });
             }
             break;
+        }
 
         // --- NOVÉ: VOLITELNÁ AKTUALIZACE AUDIO REŽIMU MOTORU ---
         case 'ENGINE_MODE':
@@ -322,7 +360,7 @@ function handleClientMessage(ws, data) {
                     startY: data.startY !== undefined ? Number(data.startY) : (data.y !== undefined ? Number(data.y) : 0),
                     targetX: Number(data.targetX) || 0,
                     targetY: Number(data.targetY) || 0,
-                    angle: normalizeAngle(rawAngle), // <--- OPRAVENO: posílá se normalizovaný úhel hlaveň/věže dál
+                    angle: normalizeAngle(rawAngle),
                     damage: Number(data.damage) || 40,
                     pen: Number(data.pen) || 15
                 }, ws.id);
@@ -363,6 +401,8 @@ function handleClientMessage(ws, data) {
             break;
 
         case 'ROCKET_DESTROY':
+            if (ws.isDead) return;
+
             if (ws.matchId && matches.has(ws.matchId)) {
                 broadcastToMatch(ws.matchId, {
                     type: 'REMOTE_ROCKET_DESTROY',
