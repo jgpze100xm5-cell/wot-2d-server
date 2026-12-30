@@ -320,6 +320,7 @@ function handleClientMessage(ws, data) {
                     turretAngle: normalizeAngle(rawTurret),
                     tankId: ws.tankId,
                     speed: Number(data.speed) || 0,
+                    gear: Math.min(3, Math.max(1, Math.round(Number(data.gear) || 1))), // NOVÉ
                     audioMode: ws.audioMode,
                     engineAudioVer: ws.engineAudioVer
                 }, ws.id);
